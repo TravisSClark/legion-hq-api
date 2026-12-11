@@ -1,8 +1,14 @@
-var uuid = require("uuid");
+const uuidPromise = import("uuid");
 
-var AWS = require("aws-sdk");
-AWS.config.update({region: "us-east-1"});
-var ddb = new AWS.DynamoDB();
+const {
+  CreateTableCommand,
+  DynamoDBClient,
+  PutItemCommand,
+  QueryCommand,
+} = require("@aws-sdk/client-dynamodb");
+const { unmarshall } = require("@aws-sdk/util-dynamodb");
+
+const ddb = new DynamoDBClient({ region: "us-east-1" });
 const userTableName = "users";
 const userEmailIndexName = "user-email";
 
@@ -13,7 +19,7 @@ function User(obj) {
   for (var prop in obj) this[prop] = obj[prop];
 }
 
-function createUserTable() {
+async function createUserTable() {
   const email = "email";
   const userId = "userId";
 
@@ -45,17 +51,16 @@ function createUserTable() {
     } 
   };
 
-  ddb.createTable(params, function (err, data) {
-    if (err) {
-      console.log("Error", err);
-    } else {
-      console.log("Table Created", data);
-    }
-  });
+  try {
+    const data = await ddb.send(new CreateTableCommand(params));
+    console.log("Table Created", data);
+  } catch (err) {
+    console.log("Error", err);
+  }
 }
 
 async function createNewUser(email) {
-  var userId = uuid.v4();
+  var userId = (await uuidPromise).v4();
   var params = {
     TableName: userTableName,
     Item: {
@@ -66,7 +71,7 @@ async function createNewUser(email) {
   };
   
   try {
-		await ddb.putItem(params).promise();
+		await ddb.send(new PutItemCommand(params));
 		return { userId, email };
 	} catch (err) {
 		throw err;;
@@ -83,8 +88,8 @@ async function findUserByUserId(queryUserId) {
   };
   
   try {
-		var data = await ddb.query(params).promise();
-		return AWS.DynamoDB.Converter.unmarshall(data.Items[0]);
+		var data = await ddb.send(new QueryCommand(params));
+		return unmarshall(data.Items[0]);
 	} catch (err) {
 		throw err;;
 	}
@@ -102,8 +107,8 @@ async function findUserByEmail(scanEmail) {
   
   
   try {
-		var data = await ddb.query(params).promise();
-		return AWS.DynamoDB.Converter.unmarshall(data.Items[0]);
+		var data = await ddb.send(new QueryCommand(params));
+		return unmarshall(data.Items[0]);
 	} catch (err) {
 		throw err;;
 	}

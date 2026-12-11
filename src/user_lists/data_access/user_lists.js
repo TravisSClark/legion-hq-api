@@ -1,8 +1,17 @@
-var uuid = require("uuid");
+const uuidPromise = import("uuid");
 
-var AWS = require("aws-sdk");
-AWS.config.update({region: "us-east-1"});
-var ddb = new AWS.DynamoDB();
+const {
+  CreateTableCommand,
+  DeleteItemCommand,
+  DynamoDBClient,
+  PutItemCommand,
+  QueryCommand,
+  ScanCommand,
+} = require("@aws-sdk/client-dynamodb");
+const { marshall, unmarshall } = require("@aws-sdk/util-dynamodb");
+
+const ddb = new DynamoDBClient({ region: "us-east-1" });
+const marshallValue = (value) => marshall({ value }).value;
 
 const userListTableName = "user_lists";
 const userListUserIdIndexName = "user-id-lists";
@@ -42,7 +51,7 @@ function UserList(obj) {
   for (var prop in obj) this[prop] = obj[prop];
 }
 
-function createUserListTable() {
+async function createUserListTable() {
 	var params = {
 		TableName: userListTableName,
 		AttributeDefinitions: [
@@ -71,13 +80,12 @@ function createUserListTable() {
 		} 
 	};
 
-	ddb.createTable(params, function (err, data) {
-		if (err) {
-			console.log("Error", err);
-		} else {
-			console.log("Table Created", data);
-		}
-	});
+	try {
+		const data = await ddb.send(new CreateTableCommand(params));
+		console.log("Table Created", data);
+	} catch (err) {
+		console.log("Error", err);
+	}
 }
 
 async function putList(obj) {
@@ -88,7 +96,7 @@ async function putList(obj) {
 		listId = list.listId;
 		createdAt = list.createdAt;
 	} else {
-		listId = uuid.v4();
+		listId = (await uuidPromise).v4();
 		createdAt = new Date().toISOString();
 	}
 	const updatedAt = new Date().toISOString();
@@ -105,30 +113,30 @@ async function putList(obj) {
 			mode: { S: list.mode },
 			folder: { S: list.folder },
 			title: { S: list.title },
-			units: AWS.DynamoDB.Converter.input(list.units),
-			commandCards: AWS.DynamoDB.Converter.input(list.commandCards),
-			contingencies: AWS.DynamoDB.Converter.input(list.contingencies),
-			primaryCards: AWS.DynamoDB.Converter.input(list.primaryCards),
-			secondaryCards: AWS.DynamoDB.Converter.input(list.secondaryCards),
-			advantageCards: AWS.DynamoDB.Converter.input(list.advantageCards),
-			objectiveCards: AWS.DynamoDB.Converter.input(list.objectiveCards),
-			deploymentCards: AWS.DynamoDB.Converter.input(list.deploymentCards),
-			conditionCards: AWS.DynamoDB.Converter.input(list.conditionCards),
-			uniques: AWS.DynamoDB.Converter.input(list.uniques),
-			commanders: AWS.DynamoDB.Converter.input(list.commanders),
-			unitObjectStrings: AWS.DynamoDB.Converter.input(list.unitObjectStrings),
-			unitCounts: AWS.DynamoDB.Converter.input(list.unitCounts),
+			units: marshallValue(list.units),
+			commandCards: marshallValue(list.commandCards),
+			contingencies: marshallValue(list.contingencies),
+			primaryCards: marshallValue(list.primaryCards),
+			secondaryCards: marshallValue(list.secondaryCards),
+			advantageCards: marshallValue(list.advantageCards),
+			objectiveCards: marshallValue(list.objectiveCards),
+			deploymentCards: marshallValue(list.deploymentCards),
+			conditionCards: marshallValue(list.conditionCards),
+			uniques: marshallValue(list.uniques),
+			commanders: marshallValue(list.commanders),
+			unitObjectStrings: marshallValue(list.unitObjectStrings),
+			unitCounts: marshallValue(list.unitCounts),
 			createdAt: { S: createdAt },
 			updatedAt: { S: updatedAt },
 			wins: { S: list.wins.toString() },
 			losses: { S: list.losses.toString() },
 			notes: { S: list.notes },
-			choices: AWS.DynamoDB.Converter.input(list.choices),
+			choices: marshallValue(list.choices),
 		}
 	};
 
 	try {
-		await ddb.putItem(params).promise();
+		await ddb.send(new PutItemCommand(params));
 		return { listId, createdAt, updatedAt };
 	} catch (err) {
 		throw err;;
@@ -145,7 +153,7 @@ async function deleteList(deleteListId, deleteUserId) {
 	};
 
 	try {
-		await ddb.deleteItem(params).promise();
+		await ddb.send(new DeleteItemCommand(params));
 		return deleteListId;
 	} catch (err) {
 		throw err;;
@@ -162,15 +170,15 @@ async function findListsForUser(scanUserId) {
 	};
 
 	try {
-		let response = await ddb.scan(params).promise();
+		let response = await ddb.send(new ScanCommand(params));
 		let lists = response.Items
 		while (response.LastEvaluatedKey) {
 			params.ExclusiveStartKey = response.LastEvaluatedKey;
-			response = await ddb.scan(params).promise();
+			response = await ddb.send(new ScanCommand(params));
 			lists.push.apply(lists, response.Items);
 		}
 		let unmarshalledLists = lists.map( (item) => {
-			return AWS.DynamoDB.Converter.unmarshall(item);
+			return unmarshall(item);
 		});
 		return unmarshalledLists;
 	} catch (err) {
@@ -189,15 +197,15 @@ async function findListsForUserQuery(queryUserId) {
 	};
 
 	try {
-		let response = await ddb.query(params).promise();
+		let response = await ddb.send(new QueryCommand(params));
 		let lists = response.Items
 		while (response.LastEvaluatedKey) {
 			params.ExclusiveStartKey = response.LastEvaluatedKey;
-			response = await ddb.query(params).promise();
+			response = await ddb.send(new QueryCommand(params));
 			lists.push.apply(lists, response.Items);
 		}
 		let unmarshalledLists = lists.map( (item) => {
-			return AWS.DynamoDB.Converter.unmarshall(item);
+			return unmarshall(item);
 		});
 		return unmarshalledLists;
 	} catch (err) {
@@ -216,8 +224,8 @@ async function findList(queryListId) {
 	};
 	
 	try {
-		let list = await ddb.query(params).promise();
-		return AWS.DynamoDB.Converter.unmarshall(list.Items[0]);
+		let list = await ddb.send(new QueryCommand(params));
+		return unmarshall(list.Items[0]);
 	} catch (err) {
 		throw err;;
 	}
