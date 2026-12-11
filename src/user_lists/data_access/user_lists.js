@@ -17,6 +17,7 @@ function UserList(obj) {
   this.faction = "";
   this.battleForce = "";
   this.mode = "";
+  this.folder = ""
   this.title = "";
   this.units = [];
   this.commandCards = [];
@@ -102,6 +103,7 @@ async function putList(obj) {
 			faction: { S: list.faction },
 			battleForce: { S: list.battleForce },
 			mode: { S: list.mode },
+			folder: { S: list.folder },
 			title: { S: list.title },
 			units: AWS.DynamoDB.Converter.input(list.units),
 			commandCards: AWS.DynamoDB.Converter.input(list.commandCards),
